@@ -1,5 +1,10 @@
 # ReNoteAI — URL Shield
 
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-6.x-092E20?logo=django&logoColor=white)
+![XGBoost](https://img.shields.io/badge/ML-XGBoost-FF6600)
+![Supabase](https://img.shields.io/badge/Auth-Supabase-3ECF8E?logo=supabase&logoColor=white)
+
 A machine-learning-powered web application for detecting malicious and phishing URLs in real time, built with **Django** and **XGBoost**.
 
 ---
@@ -7,6 +12,12 @@ A machine-learning-powered web application for detecting malicious and phishing 
 ## Overview
 
 **ReNoteAI — URL Shield** analyzes URLs using a 21-feature lexical extraction pipeline and a pre-trained XGBoost classifier (`model.pkl`) to classify links as **`SAFE`** or **`MALICIOUS`**. Known trusted domains are fast-pathed through an allowlist before model inference.
+
+## How It Works
+
+1. **Allowlist Check:** Incoming URLs are parsed and checked against `SAFE_DOMAINS` for instant verification of well-known trusted domains.
+2. **Lexical Feature Extraction:** `scanner/utility.py` extracts 21 structural and statistical features directly from the URL string (such as IP address usage, URL/hostname/TLD lengths, special character counts, URL shorteners, and suspicious keywords) without making external requests to the target site.
+3. **ML Classification:** The feature vector is passed to the pre-trained `XGBClassifier` (`model.pkl`, loaded once on Django startup), which returns `SAFE` or `MALICIOUS`.
 
 ### Key Features
 
