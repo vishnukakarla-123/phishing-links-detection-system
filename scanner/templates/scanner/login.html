@@ -88,9 +88,9 @@
     <!-- Login Form -->
     <div id="loginForm">
       <div class="form-group">
-        <label class="form-label">Email</label>
+        <label class="form-label">Email or Username</label>
         <div class="input-wrap">
-          <input class="form-input no-icon" id="loginEmail" type="email" placeholder="you@example.com"/>
+          <input class="form-input no-icon" id="loginEmail" type="text" placeholder="admin or you@example.com"/>
         </div>
       </div>
       <div class="form-group">
@@ -104,6 +104,10 @@
       </div>
       <button class="forgot-link" onclick="showForgot()">Forgot password?</button>
       <button class="submit-btn" id="signInBtn">Sign In →</button>
+      <div style="margin-top:14px;padding:10px 14px;background:rgba(34,197,94,0.08);border:1px dashed var(--green);border-radius:8px;font-family:'DM Mono',monospace;font-size:.76rem;color:var(--text);">
+        <strong style="color:var(--green)">⚡ Admin Login:</strong><br/>
+        User: <code style="color:var(--green)">admin</code> &nbsp;|&nbsp; Pass: <code style="color:var(--green)">admin123</code>
+      </div>
     </div>
 
     <!-- Signup Form -->
@@ -157,9 +161,13 @@
   const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jb252dW15a2RhaHhndWJjaXNuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzczNTUyMjYsImV4cCI6MjA5MjkzMTIyNn0.C6qGEZ60sYRGdvWyCa2S-iUDNEvsDODmHX-O0Nxv8PU';
   const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  _supabase.auth.getSession().then(({ data }) => {
-    if (data.session) window.location.href = '/';
-  });
+  if (localStorage.getItem('local_admin')) {
+    window.location.href = '/';
+  } else {
+    _supabase.auth.getSession().then(({ data }) => {
+      if (data && data.session) window.location.href = '/';
+    }).catch(() => {});
+  }
 
   _supabase.auth.onAuthStateChange((event, session) => {
     if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session) {
@@ -228,10 +236,29 @@
     const password = document.getElementById('loginPassword').value;
     const btn      = document.getElementById('signInBtn');
     if (!email || !password) { showMsg('Please fill in all fields.', 'error'); return; }
+
+    const normalized = email.toLowerCase();
+    if ((normalized === 'admin' || normalized === 'admin@admin.com' || normalized === 'admin@urlshield.local') && password === 'admin123') {
+      const adminData = {
+        id: 'admin-local-01',
+        email: 'admin@urlshield.local',
+        name: 'Admin'
+      };
+      localStorage.setItem('local_admin', JSON.stringify(adminData));
+      showMsg('✅ Admin authenticated! Redirecting...', 'success');
+      setTimeout(() => { window.location.href = '/'; }, 300);
+      return;
+    }
+
     setLoading(btn, true);
-    const { error } = await _supabase.auth.signInWithPassword({ email, password });
-    if (error) { showMsg(error.message, 'error'); setLoading(btn, false); }
-    else { showMsg('Authenticating...', 'success'); window.location.href = '/'; }
+    try {
+      const { error } = await _supabase.auth.signInWithPassword({ email, password });
+      if (error) { showMsg(error.message, 'error'); setLoading(btn, false); }
+      else { showMsg('Authenticating...', 'success'); window.location.href = '/'; }
+    } catch(err) {
+      showMsg('Authentication error. Try again.', 'error');
+      setLoading(btn, false);
+    }
   }
 
   // ── Sign Up ──

@@ -1,8 +1,6 @@
-fastapi
-uvicorn
+django
 numpy
 joblib
-pydantic
 pandas
 tld
 xgboost

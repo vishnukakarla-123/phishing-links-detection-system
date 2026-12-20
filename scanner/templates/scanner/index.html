@@ -210,19 +210,38 @@
   let lastResults = []; // for PDF
 
   // ── Auth ─────────────────────────────────────────────────────────
-  _supabase.auth.getSession().then(({ data }) => {
-    if (!data.session) { window.location.href = '/login'; return; }
-    const user = data.session.user;
-    currentUserId    = user.id;
-    currentUserEmail = user.email;
-    // Show only name part (before @)
-    const name = user.email.split('@')[0];
-    document.getElementById('profileAvatar').textContent = name.charAt(0).toUpperCase();
-    document.getElementById('profileName').textContent   = name;
-    document.getElementById('dropdownEmail').textContent = user.email;
-    loadHistory();
-    loadStats();
-  });
+  const localAdminStr = localStorage.getItem('local_admin');
+  if (localAdminStr) {
+    try {
+      const localAdmin = JSON.parse(localAdminStr);
+      currentUserId    = localAdmin.id || 'admin-local-01';
+      currentUserEmail = localAdmin.email || 'admin@urlshield.local';
+      const name = localAdmin.name || 'Admin';
+      document.getElementById('profileAvatar').textContent = name.charAt(0).toUpperCase();
+      document.getElementById('profileName').textContent   = name;
+      document.getElementById('dropdownEmail').textContent = currentUserEmail;
+      loadHistory();
+      loadStats();
+    } catch(e) {
+      localStorage.removeItem('local_admin');
+      window.location.href = '/login';
+    }
+  } else {
+    _supabase.auth.getSession().then(({ data }) => {
+      if (!data || !data.session) { window.location.href = '/login'; return; }
+      const user = data.session.user;
+      currentUserId    = user.id;
+      currentUserEmail = user.email;
+      const name = user.email.split('@')[0];
+      document.getElementById('profileAvatar').textContent = name.charAt(0).toUpperCase();
+      document.getElementById('profileName').textContent   = name;
+      document.getElementById('dropdownEmail').textContent = user.email;
+      loadHistory();
+      loadStats();
+    }).catch(() => {
+      window.location.href = '/login';
+    });
+  }
 
   // ── Profile dropdown ─────────────────────────────────────────────
   const profileWrap = document.getElementById('profileWrap');
@@ -234,7 +253,10 @@
 
   // ── Logout ───────────────────────────────────────────────────────
   document.getElementById('logoutBtn').addEventListener('click', async () => {
-    await _supabase.auth.signOut();
+    localStorage.removeItem('local_admin');
+    try {
+      await _supabase.auth.signOut();
+    } catch(e) {}
     window.location.href = '/login';
   });
 
@@ -437,27 +459,47 @@
     doc.save(`url-shield-report-${Date.now()}.pdf`);
   }
 
-  // ── Supabase: save ────────────────────────────────────────────────
+  // ── Save scan (Local storage + Supabase sync) ─────────────────────
   async function saveScan(url, classification) {
     if (!currentUserId) return;
     try {
-      const { data: existing } = await _supabase
-        .from('scan_history').select('id')
-        .eq('user_id', currentUserId).eq('url', url).limit(1);
-      if (existing && existing.length > 0) {
-        await _supabase.from('scan_history')
-          .update({ classification, scanned_at: new Date().toISOString() })
-          .eq('user_id', currentUserId).eq('url', url);
-      } else {
-        await _supabase.from('scan_history')
-          .insert({ user_id: currentUserId, url, classification });
-      }
-    } catch (e) { console.warn('saveScan:', e.message); }
+      const key = 'scan_history_' + currentUserId;
+      let items = JSON.parse(localStorage.getItem(key) || '[]');
+      items = items.filter(i => i.url !== url);
+      items.unshift({ url, classification, scanned_at: new Date().toISOString() });
+      if (items.length > 50) items = items.slice(0, 50);
+      localStorage.setItem(key, JSON.stringify(items));
+    } catch(e) { console.warn('saveScan local:', e); }
+
+    if (currentUserId !== 'admin-local-01') {
+      try {
+        const { data: existing } = await _supabase
+          .from('scan_history').select('id')
+          .eq('user_id', currentUserId).eq('url', url).limit(1);
+        if (existing && existing.length > 0) {
+          await _supabase.from('scan_history')
+            .update({ classification, scanned_at: new Date().toISOString() })
+            .eq('user_id', currentUserId).eq('url', url);
+        } else {
+          await _supabase.from('scan_history')
+            .insert({ user_id: currentUserId, url, classification });
+        }
+      } catch (e) { console.warn('saveScan supabase:', e.message); }
+    }
   }
 
-  // ── Supabase: load history ────────────────────────────────────────
+  // ── Load history ──────────────────────────────────────────────────
   async function loadHistory() {
     if (!currentUserId) return;
+    if (currentUserId === 'admin-local-01') {
+      try {
+        const key = 'scan_history_' + currentUserId;
+        const items = JSON.parse(localStorage.getItem(key) || '[]');
+        history = items.slice(0, 8).map(r => ({ url: r.url, cls: r.classification }));
+        renderHistory();
+      } catch (e) {}
+      return;
+    }
     try {
       const { data, error } = await _supabase
         .from('scan_history').select('url, classification')
@@ -468,12 +510,30 @@
         history = data.map(r => ({ url: r.url, cls: r.classification }));
         renderHistory();
       }
-    } catch (e) { console.warn('loadHistory:', e.message); }
+    } catch (e) {
+      try {
+        const key = 'scan_history_' + currentUserId;
+        const items = JSON.parse(localStorage.getItem(key) || '[]');
+        history = items.slice(0, 8).map(r => ({ url: r.url, cls: r.classification }));
+        renderHistory();
+      } catch (err) {}
+    }
   }
 
-  // ── Supabase: load stats ──────────────────────────────────────────
+  // ── Load stats ────────────────────────────────────────────────────
   async function loadStats() {
     if (!currentUserId) return;
+    if (currentUserId === 'admin-local-01') {
+      try {
+        const key = 'scan_history_' + currentUserId;
+        const items = JSON.parse(localStorage.getItem(key) || '[]');
+        stats.SAFE      = items.filter(r => r.classification === 'SAFE').length;
+        stats.MALICIOUS = items.filter(r => r.classification === 'MALICIOUS').length;
+        document.getElementById('statSafe').textContent = stats.SAFE;
+        document.getElementById('statMal').textContent  = stats.MALICIOUS;
+      } catch (e) {}
+      return;
+    }
     try {
       const { data, error } = await _supabase
         .from('scan_history').select('classification')
@@ -485,7 +545,16 @@
         document.getElementById('statSafe').textContent = stats.SAFE;
         document.getElementById('statMal').textContent  = stats.MALICIOUS;
       }
-    } catch (e) { console.warn('loadStats:', e.message); }
+    } catch (e) {
+      try {
+        const key = 'scan_history_' + currentUserId;
+        const items = JSON.parse(localStorage.getItem(key) || '[]');
+        stats.SAFE      = items.filter(r => r.classification === 'SAFE').length;
+        stats.MALICIOUS = items.filter(r => r.classification === 'MALICIOUS').length;
+        document.getElementById('statSafe').textContent = stats.SAFE;
+        document.getElementById('statMal').textContent  = stats.MALICIOUS;
+      } catch (err) {}
+    }
   }
 
   // ── Render history list ───────────────────────────────────────────
